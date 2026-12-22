@@ -2271,6 +2271,37 @@ function getBehaviorTabContent() {
                 <input type="text" id="config-order-ref-pattern" placeholder="\\b[A-Z]{1,5}[-#][A-Z0-9]{3,}\\b" value="${escapeHtml(behavior.order_ref_pattern || '')}" class="form-input">
             </div>
 
+            <div class="form-divider"></div>
+            <h4 style="margin-bottom:8px">Host App Integration</h4>
+
+            <div class="form-group form-checkbox">
+                <input type="checkbox" id="config-user-context" ${behavior.user_context_enabled ? 'checked' : ''}>
+                <label for="config-user-context">Fetch live user context (widget context_token)</label>
+            </div>
+            <div class="form-group" id="user-context-fields" style="display:${behavior.user_context_enabled ? '' : 'none'}">
+                <label for="config-user-context-url">User-context endpoint (URL with {token})</label>
+                <input type="text" id="config-user-context-url" placeholder="https://yourapp.com/api/chat/context?token={token}" value="${escapeHtml(behavior.user_context_url || '')}" class="form-input">
+                <p class="form-hint">Server-side fetch — the endpoint must return JSON {context: string}. The token and credentials never reach the model provider.</p>
+            </div>
+
+            <div class="form-divider"></div>
+            <h4 style="margin-bottom:8px">AI Instructor (host integrations)</h4>
+
+            <div class="form-group form-checkbox">
+                <input type="checkbox" id="config-instructor-enabled" ${(config.instructor || {}).enabled ? 'checked' : ''}>
+                <label for="config-instructor-enabled">Enable instructor mode (action cards, personalization)</label>
+            </div>
+            <div id="instructor-fields" style="display:${(config.instructor || {}).enabled ? '' : 'none'}">
+                <div class="form-group form-checkbox">
+                    <input type="checkbox" id="config-instructor-quizzes" ${(config.instructor || {}).quick_tests !== false ? 'checked' : ''}>
+                    <label for="config-instructor-quizzes">In-chat quick tests (host app runs the test engine)</label>
+                </div>
+                <div class="form-group form-checkbox">
+                    <input type="checkbox" id="config-instructor-explain" ${(config.instructor || {}).inline_explain !== false ? 'checked' : ''}>
+                    <label for="config-instructor-explain">Inline "explain this rule" assistant mode</label>
+                </div>
+            </div>
+
             <div class="form-actions">
                 <button type="button" class="btn btn-primary btn-sm" id="save-config">Save Changes</button>
             </div>
@@ -4802,6 +4833,23 @@ function populateConfigForm(config) {
     const toggleOrder = () => { if (orderFields) orderFields.style.display = orderCb?.checked ? '' : 'none'; };
     orderCb?.addEventListener('change', toggleOrder);
     toggleOrder();
+    setVal('config-user-context-url', behavior.user_context_url || '');
+    const ucCb = document.getElementById('config-user-context');
+    const ucFields = document.getElementById('user-context-fields');
+    const toggleUc = () => { if (ucFields) ucFields.style.display = ucCb?.checked ? '' : 'none'; };
+    ucCb?.addEventListener('change', toggleUc);
+    toggleUc();
+    const instructor = config.instructor || {};
+    const insCb = document.getElementById('config-instructor-enabled');
+    const insFields = document.getElementById('instructor-fields');
+    const toggleIns = () => { if (insFields) insFields.style.display = insCb?.checked ? '' : 'none'; };
+    if (insCb) insCb.checked = instructor.enabled === true;
+    insCb?.addEventListener('change', toggleIns);
+    toggleIns();
+    const insQuiz = document.getElementById('config-instructor-quizzes');
+    if (insQuiz) insQuiz.checked = instructor.quick_tests !== false;
+    const insExplain = document.getElementById('config-instructor-explain');
+    if (insExplain) insExplain.checked = instructor.inline_explain !== false;
 }
 
 function getConfigFromForm() {
@@ -4891,7 +4939,14 @@ function getConfigFromForm() {
             view_button_label: val('config-view-label')?.trim() || 'View',
             order_lookup_enabled: checked('config-order-lookup') || false,
             order_lookup_url: val('config-order-lookup-url')?.trim() || null,
-            order_ref_pattern: val('config-order-ref-pattern')?.trim() || null
+            order_ref_pattern: val('config-order-ref-pattern')?.trim() || null,
+            user_context_enabled: checked('config-user-context') || false,
+            user_context_url: val('config-user-context-url')?.trim() || null
+        },
+        instructor: {
+            enabled: checked('config-instructor-enabled') || false,
+            quick_tests: checked('config-instructor-quizzes') ?? true,
+            inline_explain: checked('config-instructor-explain') ?? true
         }
     };
 }
@@ -4917,6 +4972,7 @@ async function saveConfig() {
         const inTab = (id) => !!document.getElementById('detail-tab-content')?.querySelector(`#${id}`);
         if (!inTab('appearance-form')) delete config.appearance;
         if (!inTab('config-prompt')) delete config.behavior;
+        if (!inTab('config-instructor-enabled')) delete config.instructor;
         
         const response = await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}/config`, {
             method: 'PUT',
