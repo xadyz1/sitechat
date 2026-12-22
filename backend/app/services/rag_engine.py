@@ -134,22 +134,38 @@ class RAGEngine:
         user_id: str = None,
         site_id: str = None,
         stream: bool = False,
-        context_token: str = None
+        context_token: str = None,
+        mode: str = "chat",
+        event: Optional[Dict] = None
     ) -> ChatResponse:
         """
         Process a chat message and generate a response.
-        
+
         Args:
             message: User's message
             session_id: Conversation session ID
             user_id: Optional user ID for long-term memory
             site_id: Optional site ID to filter documents
             stream: Whether to stream the response
-        
+            context_token: Host-issued token resolving to live user/question context
+            mode: "chat" (full assistant) or "explain" (restricted pedagogical explainer)
+            event: Host-app event (e.g. quiz_completed) synthesized into a user turn
+
         Returns:
             ChatResponse with answer, sources, and suggestions
         """
+        from app.services.instructor import (
+            event_user_text, instructor_enabled, parse_agent_actions,
+            explain_system_prompt, quick_test_intent,
+        )
         mongodb = await get_mongodb()
+
+        # Host events replace the message with a synthesized user turn
+        # (e.g. quiz_completed → "Terminei um teste rápido: 4/5 certas.")
+        if event:
+            ev_text = event_user_text(event)
+            if ev_text:
+                message = ev_text
 
         # Get site URL filter and name if site_id provided
         site_url_filter = None
@@ -157,6 +173,7 @@ class RAGEngine:
         site: Optional[Dict] = None
         knowledge_urls: List[str] = []
         site_behavior: Dict = {}
+        site_instructor: Dict = {}
         catalog_addendum = ""
         cart_actions: List[Dict] = []
         if site_id:
@@ -169,11 +186,14 @@ class RAGEngine:
                     for u in (site.get("knowledge_urls") or [])
                     if u.get("url")
                 ]
-                site_behavior = (site.get("config") or {}).get("behavior") or {}
-                if site_behavior.get("product_cards", True):
-                    catalog_addendum = await self._catalog_addendum(mongodb, site.get("url"), site_behavior)
-                from app.services.orders import order_context_addendum
-                catalog_addendum += await order_context_addendum(message, site_behavior)
+                site_config = site.get("config") or {}
+                site_behavior = site_config.get("behavior") or {}
+                site_instructor = instructor_enabled(site_config)
+                if mode != "explain":
+                    if site_behavior.get("product_cards", True):
+                        catalog_addendum = await self._catalog_addendum(mongodb, site.get("url"), site_behavior)
+                    from app.services.orders import order_context_addendum
+                    catalog_addendum += await order_context_addendum(message, site_behavior)
                 from app.services.user_context import user_context_addendum
                 catalog_addendum += await user_context_addendum(context_token, site_behavior)
                 logger.info(f"Filtering by site: {site_url_filter}")
@@ -183,7 +203,13 @@ class RAGEngine:
             rewritten_query = message
             prefetch = getattr(settings, "CHAT_SPECULATIVE_PREFETCH", True)
 
-            if prefetch:
+            if mode == "explain":
+                # modo restrito: o contexto chega via context_token (pergunta
+                # vinculada) — sem Q&A match nem retrieval genérico
+                history = await mongodb.get_conversation_history(session_id)
+                qa_match = None
+                retrieved_docs = []
+            elif prefetch:
                 history, qa_match, retrieved_docs = await asyncio.gather(
                     mongodb.get_conversation_history(session_id),
                     self._check_qa_match(rewritten_query, site_id),
@@ -209,6 +235,7 @@ class RAGEngine:
                 from app.services.products import extract_product_tags, parse_cart_actions
                 product_hints = extract_product_tags(qa_pair["answer"])
                 answer, _ = parse_cart_actions(qa_pair["answer"])
+                answer, qa_actions = parse_agent_actions(answer)
                 sources = [SourceDocument(
                     url=f"qa://{qa_pair['id']}",
                     title="Trained Q&A Response",
@@ -244,7 +271,8 @@ class RAGEngine:
                     confidence=confidence,
                     follow_up_questions=follow_ups,
                     session_id=session_id,
-                    product_hints=product_hints
+                    product_hints=product_hints,
+                    actions=qa_actions
                 )
             
             # 4. No Q&A match - use prefetched retrieval or fetch now
@@ -269,17 +297,28 @@ class RAGEngine:
                 history=history,
                 user_id=user_id,
                 site_name=site_name,
-                custom_prompt=site_behavior.get("system_prompt"),
+                custom_prompt=explain_system_prompt(site_name) if mode == "explain" else site_behavior.get("system_prompt"),
                 temperature=site_behavior.get("temperature"),
                 max_tokens=site_behavior.get("max_tokens"),
                 prompt_addendum=catalog_addendum,
             )
-            
+
             # 7b. Strip agent cart markers and resolve them into cart actions
             from app.services.products import extract_product_tags, parse_cart_actions
             product_hints = extract_product_tags(answer)
             answer, cart_specs = parse_cart_actions(answer)
             cart_actions = await self._resolve_cart_actions(mongodb, site, cart_specs)
+
+            # 7c. Instructor action cards: [[quicktest:]] e [[nav:]] do LLM, com
+            # fallback determinístico para pedidos naturais de teste em PT-PT
+            answer, actions = parse_agent_actions(answer)
+            if mode == "explain":
+                actions = []
+            elif site_instructor.get("quick_tests", True):
+                if not any(a.get("type") == "quick_test" for a in actions):
+                    intent = quick_test_intent(message)
+                    if intent:
+                        actions.append(intent)
 
             # 8. Follow-up suggestions are disabled to avoid an extra LLM call.
             follow_ups = []
@@ -309,7 +348,8 @@ class RAGEngine:
                 follow_up_questions=follow_ups,
                 session_id=session_id,
                 product_hints=product_hints,
-                cart_actions=cart_actions
+                cart_actions=cart_actions,
+                actions=actions
             )
 
         except Exception as e:

@@ -121,7 +121,9 @@ async def chat(request: Request, body: ChatRequest):
             session_id=body.session_id,
             user_id=body.user_id,
             site_id=body.site_id,
-            context_token=body.context_token
+            context_token=body.context_token,
+            mode=body.mode,
+            event=body.event
         )
         
         suggest_handoff, handoff_reason = await check_handoff_suggestion(

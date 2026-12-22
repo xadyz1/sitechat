@@ -17,6 +17,8 @@ class ChatRequest(BaseModel):
     site_id: Optional[str] = Field(None, description="Site ID to filter responses")
     stream: bool = Field(False, description="Whether to stream the response")
     context_token: Optional[str] = Field(None, description="Signed token resolving to live account context (site behavior.user_context_url)")
+    mode: Literal["chat", "explain"] = Field("chat", description="Conversation mode: 'chat' (full assistant) or 'explain' (restricted pedagogical explainer for inline use)")
+    event: Optional[Dict[str, Any]] = Field(None, description="Host-app event (e.g. {type:'quiz_completed', score, total, weak_topics}) — synthesized into a user turn so the assistant can react")
 
 
 class SourceDocument(BaseModel):
@@ -45,6 +47,10 @@ class ChatResponse(BaseModel):
     cart_actions: List[Dict[str, Any]] = Field(
         default_factory=list,
         description="Agent-requested add-to-cart actions: {name, qty, cart_url, product_id, image, price, currency, url} — the widget executes them silently"
+    )
+    actions: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Instructor action cards resolved from agent markers: {type:'quick_test',count,topic?} | {type:'navigate',path,label?,reason?} — the widget/host app executes them"
     )
 
 
@@ -496,11 +502,19 @@ class ContentPost(BaseModel):
     updated_at: Optional[datetime] = None
 
 
+class SiteInstructorConfig(BaseModel):
+    """AI-instructor features for host-app integrations (e.g. Escola Carta)."""
+    enabled: bool = Field(default=False, description="Master switch for instructor mode (personalized context, action cards)")
+    quick_tests: bool = Field(default=True, description="Allow in-chat quick tests via [[quicktest:]] actions (host app runs the test engine)")
+    inline_explain: bool = Field(default=True, description="Allow the restricted 'Explicar esta regra' inline mode (mode='explain')")
+
+
 class SiteConfig(BaseModel):
     """Complete site configuration."""
     appearance: SiteAppearanceConfig = Field(default_factory=SiteAppearanceConfig)
     handoff: SiteHandoffPublicConfig = Field(default_factory=SiteHandoffPublicConfig)
     behavior: SiteBehaviorConfig = Field(default_factory=SiteBehaviorConfig)
+    instructor: SiteInstructorConfig = Field(default_factory=SiteInstructorConfig)
     lead_capture: SiteLeadCaptureConfig = Field(default_factory=SiteLeadCaptureConfig)
     security: SiteSecurityConfig = Field(default_factory=SiteSecurityConfig)
     quick_prompts: SiteQuickPromptsConfig = Field(default_factory=SiteQuickPromptsConfig)
@@ -513,6 +527,7 @@ class SiteConfigUpdate(BaseModel):
     """Update model for site configuration (all fields optional)."""
     appearance: Optional[SiteAppearanceConfig] = None
     behavior: Optional[SiteBehaviorConfig] = None
+    instructor: Optional[SiteInstructorConfig] = None
     lead_capture: Optional[SiteLeadCaptureConfig] = None
     security: Optional[SiteSecurityConfig] = None
     quick_prompts: Optional[SiteQuickPromptsConfig] = None
