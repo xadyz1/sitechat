@@ -65,6 +65,11 @@
     // Signed token minted by the hosting app for logged-in users — sent as
     // context_token so the backend can resolve live account context.
     userToken: scriptEl?.dataset?.userToken || null,
+    // Host-app integration (instructor mode): base URL for the host's action
+    // API ("" = same origin) and a navigation hook for SPA routing.
+    hostApi: scriptEl?.dataset?.hostApi || (embedFallback && embedFallback.hostApi) || "",
+    // Instructor feature flags — populated from site config `instructor` section.
+    instructor: { enabled: false, quickTests: true },
     position: scriptEl?.dataset?.position || "bottom-right",
     primaryColor: scriptEl?.dataset?.primaryColor || "#7B3DFB",
     title: scriptEl?.dataset?.title || "Ask AI",
@@ -311,6 +316,11 @@
           config.session.persistVisitor = ss["persist_visitor"] !== false;
           config.session.sessionTimeoutMinutes = ss["session_timeout_minutes"] || 0;
           if (!conversationStarted) sessionId = resolveSessionId();
+        }
+        if (data["instructor"]) {
+          const ins = data["instructor"];
+          config.instructor.enabled = ins["enabled"] === true;
+          config.instructor.quickTests = ins["quick_tests"] !== false;
         }
         // Live Agent handoff is not offered — handoffEnabled stays false so the
         // header button and handoff suggestion never appear, regardless of remote config.
@@ -1118,6 +1128,10 @@
     greetingEl.querySelector(".sitechat-greeting-close").addEventListener("click", function (e) {
       e.stopPropagation();
       dismissGreeting();
+    });
+    greetingEl.querySelector(".sitechat-greeting-row").addEventListener("click", function () {
+      dismissGreeting();
+      if (!chatOpen && toggleBtn) toggleBtn.click();
     });
     greetingEl.querySelectorAll(".sitechat-greeting-chip").forEach(function (chip) {
       chip.addEventListener("click", function () {
@@ -2132,12 +2146,128 @@
     }
     .sitechat-vpick-label { flex: 1; min-width: 0; }
   `;
+  const instructorCss = `
+    /* Greeting/nudge click-through fix (QA): only the interactive parts
+       capture taps — the stretched container stays transparent to the host. */
+    .sitechat-greeting { pointer-events: none; }
+    .sitechat-greeting-close, .sitechat-greeting-row, .sitechat-greeting-chips {
+      pointer-events: auto;
+    }
+    .sitechat-greeting-row { cursor: pointer; }
+    @media (max-width: 900px) {
+      .sitechat-greeting, .sitechat-nudge {
+        left: auto !important;
+        right: 12px !important;
+        max-width: min(340px, calc(100vw - 24px)) !important;
+      }
+    }
+
+    /* Instructor action cards */
+    .sitechat-actions { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+    .sitechat-nav-card {
+      display: flex; align-items: center; gap: 10px; width: 100%;
+      padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px;
+      background: #ffffff; cursor: pointer; text-align: left;
+      font-family: inherit; transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .sitechat-nav-card:hover { border-color: ${config.primaryColor}; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+    .sitechat-nav-card-icon {
+      width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: ${config.primaryColor}1a; color: ${config.primaryColor};
+    }
+    .sitechat-nav-card-icon svg { width: 17px; height: 17px; }
+    .sitechat-nav-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .sitechat-nav-card-title { font-size: 13.5px; font-weight: 600; color: #1e293b; }
+    .sitechat-nav-card-reason { font-size: 12px; color: #64748b; }
+    .sitechat-nav-card-arrow { font-size: 20px; color: #94a3b8; }
+
+    /* Quick test */
+    .sitechat-quiz-card {
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px;
+      padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.06);
+      font-family: inherit;
+    }
+    .sitechat-quiz-intro { display: flex; gap: 10px; align-items: center; }
+    .sitechat-quiz-intro-icon {
+      width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: ${config.primaryColor}1a; color: ${config.primaryColor};
+    }
+    .sitechat-quiz-intro-icon svg { width: 18px; height: 18px; }
+    .sitechat-quiz-intro-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .sitechat-quiz-intro-text strong { font-size: 13.5px; color: #1e293b; }
+    .sitechat-quiz-topic { font-size: 12px; color: #64748b; }
+    .sitechat-quiz-start {
+      margin-top: 10px; width: 100%; border: none; border-radius: 10px;
+      background: ${config.primaryColor}; color: #fff; font-family: inherit;
+      font-size: 13.5px; font-weight: 600; padding: 10px 14px; cursor: pointer;
+      transition: filter .15s ease;
+    }
+    .sitechat-quiz-start:hover { filter: brightness(1.06); }
+    .sitechat-quiz-start:disabled { opacity: .6; cursor: default; }
+    .sitechat-quiz-secondary {
+      margin-top: 10px; width: 100%; border: 1px solid #e2e8f0; border-radius: 10px;
+      background: #fff; color: #334155; font-family: inherit;
+      font-size: 13px; font-weight: 600; padding: 9px 14px; cursor: pointer;
+    }
+    .sitechat-quiz-secondary:hover { border-color: ${config.primaryColor}; color: ${config.primaryColor}; }
+    .sitechat-quiz-error { font-size: 13px; color: #dc2626; }
+    .sitechat-quiz-head { display: flex; flex-direction: column; gap: 6px; }
+    .sitechat-quiz-title { font-size: 12.5px; font-weight: 600; color: #64748b; }
+    .sitechat-quiz-progress { height: 5px; border-radius: 4px; background: #e2e8f0; overflow: hidden; }
+    .sitechat-quiz-progress-bar { height: 100%; border-radius: 4px; background: ${config.primaryColor}; transition: width .25s ease; }
+    .sitechat-quiz-img { margin-top: 10px; width: 100%; border-radius: 10px; object-fit: cover; max-height: 180px; }
+    .sitechat-quiz-question { margin-top: 10px; font-size: 14px; font-weight: 600; color: #1e293b; line-height: 1.4; }
+    .sitechat-quiz-options { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+    .sitechat-quiz-option {
+      display: flex; align-items: flex-start; gap: 9px; width: 100%;
+      padding: 9px 11px; border: 1.5px solid #e2e8f0; border-radius: 10px;
+      background: #fff; cursor: pointer; text-align: left; font-family: inherit;
+      transition: border-color .12s ease, background .12s ease;
+      min-height: 42px;
+    }
+    .sitechat-quiz-option:hover:not(:disabled) { border-color: ${config.primaryColor}; }
+    .sitechat-quiz-option:disabled { cursor: default; }
+    .sitechat-quiz-option-label {
+      width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      border: 1.5px solid #cbd5e1; font-size: 11px; font-weight: 700; color: #64748b;
+    }
+    .sitechat-quiz-option-text { font-size: 13.5px; color: #1e293b; line-height: 1.35; }
+    .sitechat-quiz-option.selected { border-color: ${config.primaryColor}; }
+    .sitechat-quiz-option.correct { border-color: #16a34a; background: #f0fdf4; }
+    .sitechat-quiz-option.correct .sitechat-quiz-option-label { background: #16a34a; border-color: #16a34a; color: #fff; }
+    .sitechat-quiz-option.wrong { border-color: #dc2626; background: #fef2f2; }
+    .sitechat-quiz-option.wrong .sitechat-quiz-option-label { background: #dc2626; border-color: #dc2626; color: #fff; }
+    .sitechat-quiz-feedback { margin-top: 10px; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45; }
+    .sitechat-quiz-feedback.correct { background: #f0fdf4; border: 1px solid #bbf7d0; }
+    .sitechat-quiz-feedback.wrong { background: #fef2f2; border: 1px solid #fecaca; }
+    .sitechat-quiz-feedback.error { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+    .sitechat-quiz-feedback-title { margin: 0 0 4px; font-weight: 700; font-size: 12.5px; }
+    .sitechat-quiz-feedback.correct .sitechat-quiz-feedback-title { color: #15803d; }
+    .sitechat-quiz-feedback.wrong .sitechat-quiz-feedback-title { color: #b91c1c; }
+    .sitechat-quiz-feedback-text { margin: 0; color: #334155; }
+    .sitechat-quiz-feedback-legal { margin: 6px 0 0; font-size: 11.5px; color: #64748b; }
+    .sitechat-quiz-next { margin-top: 2px; }
+    .sitechat-quiz-result { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .sitechat-quiz-score { display: flex; align-items: baseline; gap: 10px; }
+    .sitechat-quiz-score strong { font-size: 22px; color: #1e293b; }
+    .sitechat-quiz-score span { font-size: 12.5px; color: #64748b; }
+    .sitechat-quiz-weak { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .sitechat-quiz-weak > span:first-child { font-size: 12px; color: #64748b; }
+    .sitechat-quiz-weak-chip {
+      font-size: 11.5px; font-weight: 600; color: #b45309;
+      background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px; padding: 3px 9px;
+    }
+    .sitechat-quiz-result-actions { display: flex; flex-direction: column; gap: 0; }
+  `;
   const fontLinkEl = document["createElement"]("link");
   fontLinkEl["rel"] = "stylesheet";
   fontLinkEl["href"] = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap";
   document["head"]["appendChild"](fontLinkEl);
   const baseStyleEl = document["createElement"]("style");
-  baseStyleEl["textContent"] = baseWidgetCss + embedModalCss, document["head"]["appendChild"](baseStyleEl);
+  baseStyleEl["textContent"] = baseWidgetCss + embedModalCss + instructorCss, document["head"]["appendChild"](baseStyleEl);
   const widgetRoot = document["createElement"]("div");
   widgetRoot["className"] = "sitechat-widget" + (config.previewMode ? " sitechat-preview" : "") + (config.launcherStyle === "float_button" ? " sitechat-sidepanel" : ""), widgetRoot["innerHTML"] = '\n    <button class="sitechat-toggle" aria-label="Toggle chat">\n      <svg class="sitechat-icon-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n        <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z"/>\n      </svg>\n      <svg class="sitechat-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n        <line x1="18" y1="6" x2="6" y2="18"/>\n        <line x1="6" y1="6" x2="18" y2="18"/>\n      </svg>\n    </button>\n    \n    <div class="sitechat-window">\n      <div class="sitechat-header">\n        <div class="sitechat-header-icon">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n            <path d="M12 2L2 7l10 5 10-5-10-5z"/>\n            <path d="M2 17l10 5 10-5"/>\n            <path d="M2 12l10 5 10-5"/>\n          </svg>\n        </div>\n        <div class="sitechat-header-text">\n          <h3>' + config.title + '</h3>\n          <p>' + escapeHtml(config.agentCaption) + '</p>\n        </div>\n        <div class="sitechat-header-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0;">\n          <button type="button" class="sitechat-handoff-btn" title="Talk to a live agent" data-state="idle" style="display:none">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">\n              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>\n              <circle cx="9" cy="7" r="4"/>\n              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>\n              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>\n            </svg>\n            <span class="sitechat-live-agent-label">Live agent</span>\n          </button>\n          <button type="button" class="sitechat-header-close sitechat-close-btn" aria-label="Close chat">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <line x1="18" y1="6" x2="6" y2="18"/>\n              <line x1="6" y1="6" x2="18" y2="18"/>\n            </svg>\n          </button>\n        </div>\n      </div>\n      \n      <div class="sitechat-messages">\n        <div class="sitechat-welcome">\n          <div class="sitechat-welcome-icon">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">\n              <path d="M12 2L2 7l10 5 10-5-10-5z"/>\n              <path d="M2 17l10 5 10-5"/>\n              <path d="M2 12l10 5 10-5"/>\n            </svg>\n          </div>\n          <h4>Hi there! 👋</h4>\n          <p>I\'m your AI assistant. Ask me anything about this website.</p>\n          <div class="sitechat-welcome-suggestions"></div>\n        </div>\n      </div>\n      \n      <div class="sitechat-help-panel" hidden>\n        <div class="sitechat-help-top">\n          <a class="sitechat-help-portal-link" href="#" target="_blank" rel="noopener noreferrer">Open Help Center <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>\n        </div>\n        <div class="sitechat-help-search">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>\n          <input type="text" class="sitechat-help-search-input" placeholder="Search for help...">\n        </div>\n        <div class="sitechat-help-content"></div>\n      </div>\n      \n      <div class="sitechat-input-wrapper">\n        <form class="sitechat-input-form">\n          <input type="text" class="sitechat-input" placeholder="Type your message..." autocomplete="off">\n          <button type="submit" class="sitechat-send" disabled>\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <line x1="22" y1="2" x2="11" y2="13"/>\n              <polygon points="22 2 15 22 11 13 2 9 22 2"/>\n            </svg>\n          </button>\n        </form>\n      </div>\n      \n      <div class="sitechat-window-nav" hidden>\n        <button type="button" class="sitechat-nav-btn active" data-nav="chat">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z"/></svg>\n          <span>Conversation</span>\n        </button>\n        <button type="button" class="sitechat-nav-btn" data-nav="help">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>\n          <span class="sitechat-nav-help-label">Help</span>\n        </button>\n      </div>\n      \n      <div class="sitechat-branding">\n        <a href="'+ config.apiUrl +'" target="_blank" rel="noopener noreferrer">\n          Powered by <strong>SwiftChat</strong>\n        </a>\n      </div>\n    </div>\n  ', 
   document["body"]["appendChild"](widgetRoot), injectResponsiveStyles(), injectDynamicThemeStyles(), applyLauncherVariant(), applyAgentProfile(), syncHeaderAndWelcomeText(), updateBrandingFooter();
@@ -2262,7 +2392,9 @@
     if (cardBtn) {
       const action = cardBtn["dataset"]["action"] || "send_message";
       const value = cardBtn["dataset"]["value"] || "";
-      if (action === "open_url" && value) {
+      if (action === "navigate" && value) {
+        navigateTo(value);
+      } else if (action === "open_url" && value) {
         window["open"](value, "_blank", "noopener,noreferrer");
       } else if (action === "open_url_modal" && value) {
         openEmbedModal(value);
@@ -2352,6 +2484,7 @@
         const M = await L["json"]();
         typingRow["remove"]();
         appendMessage(M["answer"] || M["response"] || "No response", "bot", M["sources"], M["products"]);
+        Array["isArray"](M["actions"]) && M["actions"]["length"] && renderActions(M["actions"]);
         Array["isArray"](M["cart_actions"]) && M["cart_actions"]["length"] && runCartActions(M["cart_actions"]);
         M["suggest_handoff"] && showHandoffSuggestion(M["handoff_reason"]);
         appendPostReplyPrompts();
@@ -2550,6 +2683,7 @@
   function stripCartMarkers(G) {
     return (G || "")
       ["replace"](/\[\[\s*cart\s*:[\s\S]*?\]\]\s*/gim, " ")
+      ["replace"](/\[\[\s*(?:quicktest|nav)\s*:[^\]\n]*\]\]\s*/gim, " ")
       ["replace"](/\[\s*(?:prod|product)\s*:[^\]\n]*\]\s*/gim, " ");
   }
   // Silently add a product to the shop cart. Prefers a native addToCart(vid, qty)
@@ -2796,7 +2930,304 @@
     const H = document["createElement"]("div");
     H["className"] = "sitechat-avatar bot", H["innerHTML"] = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n      <path d="M12 2L2 7l10 5 10-5-10-5z"/>\n      <path d="M2 17l10 5 10-5"/>\n      <path d="M2 12l10 5 10-5"/>\n    </svg>';
     const I = document["createElement"]("div");
-    return I["className"] = "sitechat-typing", I["innerHTML"] = "<span></span><span></span><span></span>", G["appendChild"](H), 
+    return I["className"] = "sitechat-typing", I["innerHTML"] = "<span></span><span></span><span></span>", G["appendChild"](H),
     G["appendChild"](I), messagesEl["appendChild"](G), messagesEl["scrollTop"] = messagesEl["scrollHeight"], G;
+  }
+
+  // ---------------------------------------------------------------------
+  // Instructor mode — action cards resolved by the backend (actions[]).
+  // quick_test: interactive quiz powered by the host app's own API (the
+  // platform selects questions, validates answers and scores — never the LLM).
+  // navigate: deep-link card into host routes (_self, SPA-aware).
+  // ---------------------------------------------------------------------
+
+  function hostApiBase() {
+    const e = window.__sitechatEmbed;
+    return (e && e.hostApi != null ? String(e.hostApi) : config.hostApi || "").replace(/\/$/, "");
+  }
+
+  function contextToken() {
+    const e = window.__sitechatEmbed;
+    return (e && e.userToken) || config.userToken || undefined;
+  }
+
+  /** Host-aware navigation: relative paths go through the host's SPA router
+   *  (embed.onNavigate) or a same-tab location change; absolute URLs open
+   *  in a new tab. */
+  function navigateTo(path) {
+    if (!path) return;
+    if (path.charAt(0) === "/") {
+      const nav = window.__sitechatEmbed && window.__sitechatEmbed.onNavigate;
+      if (typeof nav === "function") {
+        try { nav(path); return; } catch (e) { /* fall through */ }
+      }
+      window.location.assign(path);
+      return;
+    }
+    window.open(path, "_blank", "noopener,noreferrer");
+  }
+
+  function scrollMessages() {
+    messagesEl["scrollTop"] = messagesEl["scrollHeight"];
+  }
+
+  /** Render a backend actions[] block as interactive cards in the thread. */
+  function renderActions(actions) {
+    const wrap = document.createElement("div");
+    wrap.className = "sitechat-actions";
+    actions.forEach(function (action) {
+      if (!action || typeof action !== "object") return;
+      if (action.type === "navigate" && typeof action.path === "string") {
+        wrap.appendChild(buildNavigateCard(action));
+      } else if (action.type === "quick_test") {
+        wrap.appendChild(buildQuickTestCard(action));
+      }
+    });
+    if (wrap.children.length) {
+      messagesEl.appendChild(wrap);
+      scrollMessages();
+    }
+  }
+
+  function buildNavigateCard(action) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "sitechat-nav-card";
+    card.innerHTML =
+      '<span class="sitechat-nav-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 16 12 12 8"/><line x1="8" y1="12" x2="16" y2="12"/></svg></span>' +
+      '<span class="sitechat-nav-card-body">' +
+        '<span class="sitechat-nav-card-title">' + escapeHtml(action.label || "Abrir") + "</span>" +
+        (action.reason ? '<span class="sitechat-nav-card-reason">' + escapeHtml(action.reason) + "</span>" : "") +
+      "</span>" +
+      '<span class="sitechat-nav-card-arrow">&rsaquo;</span>';
+    card.addEventListener("click", function () { navigateTo(action.path); });
+    return card;
+  }
+
+  function buildQuickTestCard(action) {
+    const count = action.count === 10 ? 10 : 5;
+    const card = document.createElement("div");
+    card.className = "sitechat-quiz-card";
+    card.innerHTML =
+      '<div class="sitechat-quiz-intro">' +
+        '<span class="sitechat-quiz-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 10h6M9 14h4"/></svg></span>' +
+        '<div class="sitechat-quiz-intro-text">' +
+          "<strong>Teste rápido · " + count + " perguntas</strong>" +
+          (action.topic ? '<span class="sitechat-quiz-topic">Tema: ' + escapeHtml(action.topic) + "</span>" : "") +
+        "</div>" +
+      "</div>";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sitechat-quiz-start";
+    btn.textContent = "Começar";
+    btn.addEventListener("click", function () {
+      btn.disabled = true;
+      btn.textContent = "A preparar…";
+      startQuickTest(action, card);
+    });
+    card.appendChild(btn);
+    return card;
+  }
+
+  async function startQuickTest(action, card) {
+    let data;
+    try {
+      const res = await fetch(hostApiBase() + "/api/agent/quick-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ count: action.count === 10 ? 10 : 5, topic: action.topic || undefined }),
+      });
+      data = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        if (res.status === 401) {
+          card.innerHTML =
+            '<div class="sitechat-quiz-intro"><div class="sitechat-quiz-intro-text">' +
+            "<strong>Precisas de iniciar sessão</strong>" +
+            '<span class="sitechat-quiz-topic">Os testes rápidos guardam o teu progresso.</span>' +
+            "</div></div>";
+          const loginBtn = document.createElement("button");
+          loginBtn.type = "button";
+          loginBtn.className = "sitechat-quiz-start";
+          loginBtn.textContent = "Iniciar sessão";
+          loginBtn.addEventListener("click", function () { navigateTo("/entrar"); });
+          card.appendChild(loginBtn);
+          return;
+        }
+        throw new Error(data.error || "HTTP " + res.status);
+      }
+    } catch (e) {
+      card.innerHTML = '<div class="sitechat-quiz-error">' + escapeHtml((e && e.message) || "Não foi possível criar o teste.") + "</div>";
+      return;
+    }
+    mountQuiz(card, { attemptId: data.attemptId, total: data.total, topicName: data.topicName }, data.question);
+  }
+
+  /** Renders one question inside the quiz card and wires the answer flow. */
+  function mountQuiz(card, session, question) {
+    if (!question) return;
+    const order = question.order + 1;
+    const askedAt = Date.now();
+    card.innerHTML =
+      '<div class="sitechat-quiz-head">' +
+        '<span class="sitechat-quiz-title">Teste rápido · Pergunta ' + order + " de " + session.total + "</span>" +
+        '<div class="sitechat-quiz-progress"><div class="sitechat-quiz-progress-bar" style="width:' + Math.round((order / session.total) * 100) + '%"></div></div>' +
+      "</div>" +
+      (question.image ? '<img class="sitechat-quiz-img" src="' + escapeHtml(question.image) + '" alt="" loading="lazy">' : "") +
+      '<div class="sitechat-quiz-question">' + escapeHtml(question.text) + "</div>" +
+      '<div class="sitechat-quiz-options"></div>' +
+      '<div class="sitechat-quiz-feedback" hidden></div>' +
+      '<div class="sitechat-quiz-next" hidden></div>';
+
+    const optionsEl = card.querySelector(".sitechat-quiz-options");
+    const feedbackEl = card.querySelector(".sitechat-quiz-feedback");
+    const nextEl = card.querySelector(".sitechat-quiz-next");
+
+    question.options.forEach(function (opt) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sitechat-quiz-option";
+      b.dataset.optionId = opt.id;
+      b.innerHTML = '<span class="sitechat-quiz-option-label">' + escapeHtml(opt.label) + "</span>" +
+        '<span class="sitechat-quiz-option-text">' + escapeHtml(opt.text) + "</span>";
+      b.addEventListener("click", function () {
+        if (b.disabled) return;
+        optionsEl.querySelectorAll(".sitechat-quiz-option").forEach(function (o) { o.disabled = true; });
+        b.classList.add("selected");
+        submitQuizAnswer(card, session, question, opt.id, b, feedbackEl, nextEl, askedAt);
+      });
+      optionsEl.appendChild(b);
+    });
+    scrollMessages();
+  }
+
+  async function submitQuizAnswer(card, session, question, optionId, btn, feedbackEl, nextEl, askedAt) {
+    const options = card.querySelectorAll(".sitechat-quiz-option");
+    let data;
+    try {
+      const res = await fetch(
+        hostApiBase() + "/api/agent/quick-test/" + encodeURIComponent(session.attemptId) + "/answer",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            questionId: question.questionId,
+            optionId: optionId,
+            timeMs: Date.now() - askedAt,
+          }),
+        }
+      );
+      data = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+    } catch (e) {
+      options.forEach(function (o) { o.disabled = false; });
+      btn.classList.remove("selected");
+      feedbackEl.hidden = false;
+      feedbackEl.className = "sitechat-quiz-feedback error";
+      feedbackEl.textContent = (e && e.message) || "Falha ao registar a resposta. Tenta outra vez.";
+      return;
+    }
+
+    const fb = data.feedback || {};
+    const correctOptId = fb.correctOptionId;
+    options.forEach(function (o) {
+      if (correctOptId && o.dataset.optionId === correctOptId) o.classList.add("correct");
+      else if (o === btn && !fb.correct) o.classList.add("wrong");
+    });
+
+    feedbackEl.hidden = false;
+    feedbackEl.className = "sitechat-quiz-feedback " + (fb.correct ? "correct" : "wrong");
+    feedbackEl.innerHTML =
+      '<p class="sitechat-quiz-feedback-title">' + (fb.correct ? "Resposta certa!" : "Resposta errada") + "</p>" +
+      (fb.explanation ? '<p class="sitechat-quiz-feedback-text">' + escapeHtml(fb.explanation) + "</p>" : "") +
+      (fb.legalBasis ? '<p class="sitechat-quiz-feedback-legal">' + escapeHtml(fb.legalBasis) + "</p>" : "");
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "sitechat-quiz-start";
+    nextEl.hidden = false;
+    nextEl.innerHTML = "";
+    if (data.next) {
+      nextBtn.textContent = "Próxima pergunta ›";
+      nextBtn.addEventListener("click", function () { mountQuiz(card, session, data.next); });
+    } else {
+      nextBtn.textContent = "Ver resultado";
+      nextBtn.addEventListener("click", function () { showQuizResults(card, session, data.results); });
+    }
+    nextEl.appendChild(nextBtn);
+    scrollMessages();
+  }
+
+  function showQuizResults(card, session, results) {
+    results = results || {};
+    const pct = results.pct != null ? results.pct : Math.round(((results.score || 0) / (results.total || 1)) * 100);
+    let html =
+      '<div class="sitechat-quiz-head"><span class="sitechat-quiz-title">Resultado do teu teste</span></div>' +
+      '<div class="sitechat-quiz-result">' +
+        '<div class="sitechat-quiz-score"><strong>' + (results.score ?? 0) + "/" + (results.total ?? session.total) + "</strong><span>" + pct + "% certas</span></div>" +
+        '<div class="sitechat-quiz-progress"><div class="sitechat-quiz-progress-bar" style="width:' + pct + '%"></div></div>' +
+      "</div>";
+    if (Array.isArray(results.weakTopics) && results.weakTopics.length) {
+      html += '<div class="sitechat-quiz-weak"><span>Temas para rever:</span>' +
+        results.weakTopics.map(function (t) {
+          return '<span class="sitechat-quiz-weak-chip">' + escapeHtml(t.name || t.slug || "") + "</span>";
+        }).join("") + "</div>";
+    }
+    html += '<div class="sitechat-quiz-result-actions"></div>';
+    card.innerHTML = html;
+
+    const actionsEl = card.querySelector(".sitechat-quiz-result-actions");
+    if (results.recommendedLesson && results.recommendedLesson.path) {
+      const lessonBtn = document.createElement("button");
+      lessonBtn.type = "button";
+      lessonBtn.className = "sitechat-quiz-start";
+      lessonBtn.textContent = "Estudar: " + (results.recommendedLesson.title || "Lição recomendada");
+      lessonBtn.addEventListener("click", function () { navigateTo(results.recommendedLesson.path); });
+      actionsEl.appendChild(lessonBtn);
+    }
+    if (results.reviewPath) {
+      const reviewBtn = document.createElement("button");
+      reviewBtn.type = "button";
+      reviewBtn.className = "sitechat-quiz-secondary";
+      reviewBtn.textContent = "Rever erros";
+      reviewBtn.addEventListener("click", function () { navigateTo(results.reviewPath); });
+      actionsEl.appendChild(reviewBtn);
+    }
+    scrollMessages();
+
+    // Assistant reacts to the result (event → synthesized user turn server-side)
+    sendAgentEvent({
+      type: "quiz_completed",
+      score: results.score ?? 0,
+      total: results.total ?? session.total,
+      weak_topics: results.weakTopics || [],
+    });
+  }
+
+  /** Sends a host event to the chat API and renders the assistant reply —
+   *  no visible user bubble (the event is synthesized server-side). */
+  async function sendAgentEvent(event) {
+    const typingRow = showTypingIndicator();
+    try {
+      const res = await fetch(config.apiUrl + "/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: ".",
+          session_id: sessionId,
+          site_id: config.siteId,
+          context_token: contextToken(),
+          event: event,
+        }),
+      });
+      if (!res.ok) throw new Error("chat HTTP " + res.status);
+      const data = await res.json();
+      typingRow.remove();
+      appendMessage(data.answer || "", "bot", data.sources, data.products);
+      if (Array.isArray(data.actions) && data.actions.length) renderActions(data.actions);
+    } catch (e) {
+      typingRow.remove();
+    }
   }
 })();

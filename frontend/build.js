@@ -106,10 +106,22 @@ function buildWidget() {
     console.log(`\n📦 Light version: ${lightFile}`);
     console.log(`   Size: ${(lightResult.getObfuscatedCode().length / 1024).toFixed(2)} KB`);
 
+    // Inline assistant module (sitechat-inline.js → widget/inline.js).
+    // Not obfuscated — it's a small public embed module like the widget,
+    // kept readable for host integrations.
+    const inlineSrc = path.join(SRC_DIR, 'sitechat-inline.js');
+    if (fs.existsSync(inlineSrc)) {
+        const inlineCode = fs.readFileSync(inlineSrc, 'utf8');
+        const inlineResult = JavaScriptObfuscator.obfuscate(inlineCode, lightOptions);
+        fs.writeFileSync(path.join(DIST_DIR, 'inline.js'), banner + inlineResult.getObfuscatedCode());
+        console.log(`\n📦 Inline module: ${path.join(DIST_DIR, 'inline.js')}`);
+    }
+
     console.log('\n✅ Build complete!\n');
     console.log('Files generated:');
     console.log('  - widget/chatbot.js     (fully obfuscated - production)');
     console.log('  - widget/chatbot.min.js (minified only - debugging)');
+    console.log('  - widget/inline.js      (inline explain assistant)');
     console.log('\nSource files are in: src/widget/');
 }
 
