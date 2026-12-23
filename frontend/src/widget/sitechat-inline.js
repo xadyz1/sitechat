@@ -23,7 +23,11 @@
   var INLINE_CSS = `
     .sc-inline { display: flex; flex-direction: column; gap: 8px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .sc-inline-messages { display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; }
+    .sc-inline-row { display: flex; align-items: flex-end; gap: 7px; }
+    .sc-inline-row.user { justify-content: flex-end; }
+    .sc-inline-avatar { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex: none; border: 1px solid #e2e8f0; }
     .sc-inline-msg { max-width: 92%; border-radius: 14px; padding: 9px 12px; font-size: 13.5px; line-height: 1.5; }
+    .sc-inline-row .sc-inline-msg.bot { max-width: calc(92% - 33px); }
     .sc-inline-msg.bot { align-self: flex-start; background: #f1f5f9; color: #1e293b; border-top-left-radius: 4px; }
     .sc-inline-msg.user { align-self: flex-end; background: #e5092f; color: #fff; border-top-right-radius: 4px; }
     .sc-inline-msg p { margin: 0 0 6px; } .sc-inline-msg p:last-child { margin-bottom: 0; }
@@ -98,6 +102,7 @@
     var siteId = opts.siteId || "default";
     var apiUrl = String(opts.apiUrl || "").replace(/\/$/, "");
     var contextToken = opts.contextToken || undefined;
+    var avatarUrl = opts.avatarUrl ? String(opts.avatarUrl) : null;
     var sessionId = "inline-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
 
     var root = document.createElement("div");
@@ -124,10 +129,20 @@
     function scroll() { messagesEl.scrollTop = messagesEl.scrollHeight; }
 
     function addMsg(text, role) {
+      var row = document.createElement("div");
+      row.className = "sc-inline-row " + role;
       var m = document.createElement("div");
       m.className = "sc-inline-msg " + role;
       m.innerHTML = role === "bot" ? markdownToHtml(text) : escapeHtml(text);
-      messagesEl.appendChild(m);
+      if (role === "bot" && avatarUrl) {
+        var av = document.createElement("img");
+        av.className = "sc-inline-avatar";
+        av.src = avatarUrl;
+        av.alt = "";
+        row.appendChild(av);
+      }
+      row.appendChild(m);
+      messagesEl.appendChild(row);
       scroll();
       return m;
     }
