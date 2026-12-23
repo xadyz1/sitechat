@@ -18,9 +18,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
-_QUICKTEST_RE = re.compile(r"\[\[quicktest:([^\]\n]*)\]\]", re.IGNORECASE)
-_NAV_RE = re.compile(r"\[\[nav:([^\]\n]*)\]\]", re.IGNORECASE)
-_MARKER_LEFTOVER = re.compile(r"\[\[\s*(?:quicktest|nav)\s*:[^\]\n]*$", re.IGNORECASE)
+_QUICKTEST_RE = re.compile(r"\[{1,2}quicktest:([^\]\n]*)\]{1,2}", re.IGNORECASE)
+_NAV_RE = re.compile(r"\[{1,2}nav:([^\]\n]*)\]{1,2}", re.IGNORECASE)
+# Leftover/malformed markers: truncated `[[...` tails plus single-bracket
+# `[nav:...]`/`[quicktest:...]`/`[navigate:...]` attempts small models emit.
+_MARKER_LEFTOVER = re.compile(
+    r"\[\[\s*(?:quicktest|nav|navigate)\s*:[^\]\n]*$"
+    r"|(?<!\[)\[(?:quicktest|nav|navigate)\s*:[^\]\n]*\](?!\])",
+    re.IGNORECASE,
+)
 
 
 def _params(spec: str) -> Dict[str, str]:
@@ -176,7 +182,65 @@ def event_user_text(event: Dict[str, Any]) -> Optional[str]:
         return " ".join(parts)
     if etype == "explain_request":
         return "Explica-me esta regra de forma simples e prática."
+    if etype == "chat_open":
+        return "Olá!"
     return None
+
+
+def greeting_from_stats(stats: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    """Deterministic personalised greeting for `chat_open` when the host
+    context endpoint returns structured stats — guarantees the numbers match
+    the database (LLMs misread them). Returns (text, actions)."""
+    if not isinstance(stats, dict) or not stats.get("firstName"):
+        return "", []
+    name = stats["firstName"]
+
+    lines = [f"Olá, {name}! 👋 É bom ter-te de volta!", ""]
+    facts: List[str] = []
+    if stats.get("answers"):
+        acc = stats.get("accuracy")
+        facts.append(
+            f"{stats['answers']} respostas registadas"
+            + (f" ({acc}% certas)" if acc is not None else "")
+        )
+    if stats.get("examsTotal"):
+        n, passed = stats["examsTotal"], stats.get("examsPassed") or 0
+        facts.append(
+            f"{n} {'exame completo' if n == 1 else 'exames completos'}, "
+            f"{passed} aprovado{'' if passed == 1 else 's'}"
+        )
+    if stats.get("lastScore") is not None and stats.get("lastTotal"):
+        facts.append(f"último teste: {stats['lastScore']}/{stats['lastTotal']} certas")
+    if stats.get("lessonsTotal"):
+        facts.append(f"lições concluídas: {stats.get('lessonsRead') or 0} de {stats['lessonsTotal']}")
+    if facts:
+        lines.append("O teu resumo:")
+        lines += [f"• {f}" for f in facts]
+        lines.append("")
+
+    actions: List[Dict[str, Any]] = []
+    weak = stats.get("weakTopics") or []
+    if weak:
+        w = weak[0]
+        lines.append(
+            f"O tema que precisa de mais atenção é **{w.get('name')}** "
+            f"({w.get('pct')}% de acerto em {w.get('answered')} respostas)."
+        )
+        if w.get("slug"):
+            actions.append({
+                "type": "navigate",
+                "path": f"/aprender/{w['slug']}",
+                "label": "Estudar agora",
+                "reason": f"Tiveste dificuldades em {w.get('name')}",
+            })
+    if len(weak) > 1:
+        rest = ", ".join(w.get("name", "") for w in weak[1:3] if w.get("name"))
+        if rest:
+            lines.append(f"Também vale a pena rever: {rest}.")
+    lines.append("")
+    lines.append("Queres rever esse tema ou fazer um teste rápido de 5 perguntas?")
+    actions.append({"type": "quick_test", "count": 5})
+    return "\n".join(lines), actions
 
 
 def instructor_enabled(site_config: Dict[str, Any]) -> Dict[str, Any]:

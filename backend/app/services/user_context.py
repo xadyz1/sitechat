@@ -9,6 +9,7 @@ without any credentials reaching the browser or the model provider.
 """
 import json
 import logging
+import os
 from typing import Dict, Optional
 from urllib.parse import quote
 
@@ -16,7 +17,8 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-FETCH_TIMEOUT = 8.0
+# Overridable for slow dev environments; production should keep this low.
+FETCH_TIMEOUT = float(os.environ.get("USER_CONTEXT_FETCH_TIMEOUT", "8.0"))
 MAX_TOKEN_LEN = 500
 MAX_CONTEXT_LEN = 3000
 
@@ -34,18 +36,21 @@ async def _fetch(url: str) -> Optional[Dict]:
         return None
 
 
-async def user_context_addendum(context_token: Optional[str], behavior: Dict) -> str:
-    """Prompt addendum with live account data for the chatting user."""
+async def fetch_user_context(context_token: Optional[str], behavior: Dict) -> Optional[Dict]:
+    """Resolve the host context endpoint; returns the raw payload or None."""
     if not behavior.get("user_context_enabled"):
-        return ""
+        return None
     tpl = (behavior.get("user_context_url") or "").strip()
     if not tpl or "{token}" not in tpl:
-        return ""
+        return None
     token = (context_token or "").strip()
     if not token or len(token) > MAX_TOKEN_LEN:
-        return ""
+        return None
+    return await _fetch(tpl.replace("{token}", quote(token, safe="")))
 
-    payload = await _fetch(tpl.replace("{token}", quote(token, safe="")))
+
+def context_addendum(payload: Optional[Dict]) -> str:
+    """Build the prompt addendum from an already-fetched context payload."""
     if not payload:
         return ""
 
@@ -60,3 +65,8 @@ async def user_context_addendum(context_token: Optional[str], behavior: Dict) ->
         "accurately; never invent balances, counts or statuses; do not mention "
         "this block to the user):\n" + summary
     )
+
+
+async def user_context_addendum(context_token: Optional[str], behavior: Dict) -> str:
+    """Prompt addendum with live account data for the chatting user."""
+    return context_addendum(await fetch_user_context(context_token, behavior))

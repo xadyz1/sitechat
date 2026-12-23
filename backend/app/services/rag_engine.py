@@ -156,7 +156,7 @@ class RAGEngine:
         """
         from app.services.instructor import (
             event_user_text, instructor_enabled, parse_agent_actions,
-            explain_system_prompt, quick_test_intent,
+            explain_system_prompt, quick_test_intent, greeting_from_stats,
         )
         mongodb = await get_mongodb()
 
@@ -189,13 +189,43 @@ class RAGEngine:
                 site_config = site.get("config") or {}
                 site_behavior = site_config.get("behavior") or {}
                 site_instructor = instructor_enabled(site_config)
+                if mode == "explain" and not site_instructor.get("inline_explain"):
+                    return ChatResponse(
+                        answer="O modo de explicação não está ativo para este site.",
+                        confidence=0.0,
+                        session_id=session_id,
+                    )
                 if mode != "explain":
                     if site_behavior.get("product_cards", True):
                         catalog_addendum = await self._catalog_addendum(mongodb, site.get("url"), site_behavior)
                     from app.services.orders import order_context_addendum
                     catalog_addendum += await order_context_addendum(message, site_behavior)
-                from app.services.user_context import user_context_addendum
-                catalog_addendum += await user_context_addendum(context_token, site_behavior)
+                from app.services.user_context import context_addendum, fetch_user_context
+                user_ctx = await fetch_user_context(context_token, site_behavior)
+                catalog_addendum += context_addendum(user_ctx)
+
+                # chat_open: saudação personalizada determinística quando o
+                # contexto traz stats estruturados — os números vêm da BD do
+                # host, nunca do LLM (modelos pequenos inventam estatísticas).
+                if event and event.get("type") == "chat_open" and isinstance((user_ctx or {}).get("stats"), dict):
+                    greeting, greet_actions = greeting_from_stats(user_ctx["stats"])
+                    if greeting:
+                        await mongodb.save_message(session_id=session_id, role="user", content=message, site_id=site_id)
+                        await mongodb.save_message(session_id=session_id, role="assistant", content=greeting, site_id=site_id)
+                        return ChatResponse(
+                            answer=greeting,
+                            confidence=1.0,
+                            session_id=session_id,
+                            actions=greet_actions,
+                        )
+                if event and event.get("type") == "chat_open":
+                    catalog_addendum += (
+                        "\n\nO aluno acabou de abrir o assistente pela primeira vez nesta sessão. "
+                        "Responde com uma saudação personalizada: usa o nome dele, resume de forma "
+                        "motivadora o progresso real dos dados de contexto (respostas, taxa de acerto, "
+                        "último teste, tema com mais dificuldade) e termina com 1-2 sugestões "
+                        "accionáveis usando marcadores [[nav:...]] ou [[quicktest:...]]."
+                    )
                 logger.info(f"Filtering by site: {site_url_filter}")
         
         try:

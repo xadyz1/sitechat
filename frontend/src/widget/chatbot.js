@@ -1543,6 +1543,12 @@
     config: config,
     open: function () { if (!chatOpen && toggleBtn) toggleBtn.click(); },
     close: function () { if (chatOpen && toggleBtn) toggleBtn.click(); },
+    // Host apps can set the signed user-context token after mount
+    // (e.g. once the host's async session token resolves).
+    setUserToken: function (token) {
+      if (!window.__sitechatEmbed) window.__sitechatEmbed = {};
+      window.__sitechatEmbed.userToken = token || undefined;
+    },
     // Dashboard live preview: push unsaved appearance values (snake_case
     // API shape, same as the /config endpoint returns) and re-render.
     applyAppearance: function (a) {
@@ -1790,7 +1796,7 @@
       activeNudgeEl = null;
     }), H["addEventListener"]("click", () => {
       H["remove"](), activeNudgeEl = null, triggerEngine.logEvent(G["id"], "clicked"), chatOpen = true, unreadCount = 0, updateLauncherBadge(), toggleBtn["classList"]["add"]("open"), windowEl["classList"]["add"]("open"), 
-      inputEl["focus"](), triggerEngine.logEvent(G["id"], "converted");
+      inputEl["focus"](), triggerEngine.logEvent(G["id"], "converted"), onChatOpened();
     }), document["body"]["appendChild"](H), activeNudgeEl = H, bumpUnread(), scheduleMobileViewportOffsets(), requestAnimationFrame(() => {
       H["classList"]["add"]("sitechat-nudge-in");
     });
@@ -2338,6 +2344,7 @@
   toggleBtn["addEventListener"]("click", () => {
     const wasOpen = chatOpen;
     chatOpen = !chatOpen;
+    if (chatOpen && !wasOpen) onChatOpened();
     chatOpen && dismissGreeting();
     if (chatOpen) { unreadCount = 0; updateLauncherBadge(); }
     toggleBtn["classList"]["toggle"]("open", chatOpen);
@@ -3229,5 +3236,20 @@
     } catch (e) {
       typingRow.remove();
     }
+  }
+
+  /** First-open hook: on instructor sites with a fresh conversation, fire a
+   *  `chat_open` event once per session so the assistant greets the student
+   *  personally (name/stats come from the server-side context token). */
+  let openGreetingSent = false;
+  function onChatOpened() {
+    if (openGreetingSent) return;
+    if (!config.instructor || !config.instructor.enabled) return;
+    historyReady["then"](function () {
+      if (openGreetingSent) return;
+      if (messagesEl.querySelectorAll(".sitechat-message-wrapper").length) return;
+      openGreetingSent = true;
+      sendAgentEvent({ type: "chat_open" });
+    });
   }
 })();

@@ -1,6 +1,8 @@
 """
 Chat API routes.
 """
+from datetime import datetime
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from slowapi import Limiter
@@ -206,7 +208,8 @@ async def get_history(session_id: str):
     try:
         mongodb = await get_mongodb()
         messages = await mongodb.get_conversation_history(session_id, limit=50)
-        
+
+        now = datetime.utcnow()
         return ConversationHistory(
             session_id=session_id,
             messages=[
@@ -218,8 +221,8 @@ async def get_history(session_id: str):
                 )
                 for m in messages
             ],
-            created_at=messages[0]["timestamp"] if messages else None,
-            updated_at=messages[-1]["timestamp"] if messages else None
+            created_at=(messages[0].get("timestamp") if messages else None) or now,
+            updated_at=(messages[-1].get("timestamp") if messages else None) or now
         )
         
     except Exception as e:
