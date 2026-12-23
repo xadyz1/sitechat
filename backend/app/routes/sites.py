@@ -182,8 +182,9 @@ async def update_site_config(
     # replacing it: a partial payload (e.g. brand-apply sending only two
     # appearance fields) must not reset the rest of the section to defaults.
     update_data = {}
-    for name in ("appearance", "behavior", "lead_capture", "security",
-                 "quick_prompts", "help_center", "visibility", "session"):
+    for name in ("appearance", "behavior", "instructor", "lead_capture",
+                 "security", "quick_prompts", "help_center", "visibility",
+                 "session"):
         section = getattr(config, name)
         if section is None:
             continue
