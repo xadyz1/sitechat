@@ -202,6 +202,10 @@ class RAGEngine:
                     catalog_addendum += await order_context_addendum(message, site_behavior)
                 from app.services.user_context import context_addendum, fetch_user_context
                 user_ctx = await fetch_user_context(context_token, site_behavior)
+                # Explain mode: só contexto de pergunta — um token de aluno
+                # não pode injetar dados pessoais no assistente restrito.
+                if mode == "explain" and user_ctx and user_ctx.get("kind") not in (None, "question"):
+                    user_ctx = None
                 catalog_addendum += context_addendum(user_ctx)
 
                 # chat_open: saudação personalizada determinística quando o
