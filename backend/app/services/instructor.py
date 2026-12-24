@@ -290,6 +290,102 @@ def quiz_completed_reaction(event: Dict[str, Any]) -> Tuple[str, List[Dict[str, 
     return "\n".join(lines), actions
 
 
+# ---------------------------------------------------------------------------
+# Progress card + study recommendation — deterministic replies to the site's
+# quick prompts. Numbers come from the host stats payload (never the LLM);
+# the widget renders `progress` actions as a structured card.
+# ---------------------------------------------------------------------------
+
+_PROGRESS_TERMS = (
+    "progresso", "estatistica", "desempenho", "resultados", "percentagem",
+    "evolucao", "taxa de acerto", "meus numeros", "resumo",
+)
+_PROGRESS_PHRASES = (
+    "como estou", "como vou", "como ando", "como me estou a sair",
+    "como me estou a safar", "como esta o meu", "como vai o meu",
+)
+_STUDY_PHRASES = (
+    "devo estudar", "devo rever", "devo treinar", "em que devo",
+    "o que devo", "onde devo estudar", "por onde comeco", "por onde comecar",
+)
+
+
+def _only_stats_fields(stats: Dict[str, Any]) -> Dict[str, Any]:
+    keep = (
+        "firstName", "answers", "accuracy", "examsTotal", "examsPassed",
+        "lastScore", "lastTotal", "lessonsRead", "lessonsTotal", "weakTopics",
+    )
+    return {k: v for k, v in stats.items() if k in keep}
+
+
+def progress_intent(message: str) -> bool:
+    """PT-PT progress/stats queries ('como está o meu progresso?'). Guarded
+    against quick-test requests — 'faz um teste' não é pergunta de stats."""
+    if quick_test_intent(message):
+        return False
+    m = _normalize(message)
+    return any(t in m for t in _PROGRESS_TERMS) or any(p in m for p in _PROGRESS_PHRASES)
+
+
+def study_intent(message: str) -> bool:
+    """'Em que devo estudar agora?' — pedido de recomendação de estudo."""
+    if quick_test_intent(message):
+        return False
+    m = _normalize(message)
+    return any(p in m for p in _STUDY_PHRASES) or "que estudar" in m
+
+
+def progress_reply(stats: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    """Deterministic progress reply: short lead-in + `progress` card action
+    carrying the real stats — the widget renders the numbers, not the LLM."""
+    actions: List[Dict[str, Any]] = [{"type": "progress", "stats": _only_stats_fields(stats)}]
+    weak = stats.get("weakTopics") or []
+    if weak:
+        w = weak[0]
+        if w.get("slug"):
+            actions.append({
+                "type": "navigate",
+                "path": f"/aprender/{w['slug']}",
+                "label": "Estudar agora",
+                "reason": f"Tema a rever: {w.get('name')}",
+            })
+    actions.append({"type": "quick_test", "count": 5})
+    return "Aqui tens o teu progresso em resumo:", actions
+
+
+def study_reply(stats: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    """Deterministic study recommendation from the weakest topic — the same
+    data the greeting uses, so the advice stays consistent."""
+    weak = stats.get("weakTopics") or []
+    actions: List[Dict[str, Any]] = []
+    if weak:
+        w = weak[0]
+        name, slug = w.get("name"), w.get("slug")
+        extra = ", ".join(x.get("name", "") for x in weak[1:3] if x.get("name"))
+        lines = [
+            f"Com base nos teus resultados, devias rever primeiro **{name}** "
+            f"({w.get('pct')}% de acerto em {w.get('answered')} respostas).",
+        ]
+        if extra:
+            lines.append(f"Logo a seguir: {extra}.")
+        if slug:
+            actions.append({
+                "type": "navigate",
+                "path": f"/aprender/{slug}",
+                "label": "Abrir a lição",
+                "reason": f"É o tema com menor taxa de acerto",
+            })
+        actions.append({"type": "quick_test", "count": 5})
+        lines.append("Depois de estudares, faz um teste rápido para confirmar.")
+        return "\n".join(lines), actions
+    actions.append({"type": "navigate", "path": "/aprender", "label": "Continuar o programa"})
+    return (
+        "Ainda não há dados suficientes para identificar fraquezas — continua "
+        "o programa de lições e faz alguns testes para eu te poder orientar.",
+        actions,
+    )
+
+
 def instructor_enabled(site_config: Dict[str, Any]) -> Dict[str, Any]:
     cfg = (site_config or {}).get("instructor") or {}
     if not cfg.get("enabled"):

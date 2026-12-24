@@ -157,7 +157,8 @@ class RAGEngine:
         from app.services.instructor import (
             event_user_text, instructor_enabled, parse_agent_actions,
             explain_system_prompt, quick_test_intent, greeting_from_stats,
-            quiz_completed_reaction,
+            quiz_completed_reaction, progress_intent, progress_reply,
+            study_intent, study_reply,
         )
         mongodb = await get_mongodb()
 
@@ -236,6 +237,26 @@ class RAGEngine:
                             confidence=1.0,
                             session_id=session_id,
                             actions=react_actions,
+                        )
+                # Progresso / recomendação de estudo: respostas determinísticas
+                # sobre stats reais do host — sem LLM, números garantidos e o
+                # widget mostra um card estruturado em vez de texto solto.
+                stats = (user_ctx or {}).get("stats")
+                if not event and isinstance(stats, dict):
+                    if progress_intent(message):
+                        text, acts = progress_reply(stats)
+                    elif study_intent(message):
+                        text, acts = study_reply(stats)
+                    else:
+                        text, acts = "", []
+                    if text:
+                        await mongodb.save_message(session_id=session_id, role="user", content=message, site_id=site_id)
+                        await mongodb.save_message(session_id=session_id, role="assistant", content=text, site_id=site_id)
+                        return ChatResponse(
+                            answer=text,
+                            confidence=1.0,
+                            session_id=session_id,
+                            actions=acts,
                         )
                 if event and event.get("type") == "chat_open":
                     catalog_addendum += (

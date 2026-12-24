@@ -681,7 +681,10 @@
 
     const el = document.createElement("style");
     el.id = "sitechat-dynamic-styles";
-    el.textContent = css;
+    // instructorCss depends on primaryColor — append here so it is
+    // regenerated with the site accent after the remote config arrives
+    // (base styles were baked at init with the default purple).
+    el.textContent = css + instructorCss();
     document.head.appendChild(el);
     const widgetEl = document.querySelector(".sitechat-widget");
     widgetEl && widgetEl.classList.toggle("sitechat-sidepanel", config.launcherStyle === "float_button");
@@ -2192,7 +2195,8 @@
     }
     .sitechat-vpick-label { flex: 1; min-width: 0; }
   `;
-  const instructorCss = `
+  function instructorCss() {
+    return `
     /* Greeting/nudge click-through fix (QA): only the interactive parts
        capture taps — the stretched container stays transparent to the host. */
     .sitechat-greeting { pointer-events: none; }
@@ -2307,15 +2311,46 @@
       background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px; padding: 3px 9px;
     }
     .sitechat-quiz-result-actions { display: flex; flex-direction: column; gap: 0; }
+
+    /* Progress card */
+    .sitechat-progress-card {
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px;
+      padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.06); font-family: inherit;
+    }
+    .sitechat-progress-head { display: flex; align-items: center; gap: 8px; }
+    .sitechat-progress-head strong { font-size: 13.5px; color: #1e293b; }
+    .sitechat-progress-icon {
+      width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: ${config.primaryColor}1a; color: ${config.primaryColor};
+    }
+    .sitechat-progress-icon svg { width: 15px; height: 15px; }
+    .sitechat-progress-grid {
+      margin-top: 10px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px;
+    }
+    .sitechat-progress-tile {
+      background: #f8fafc; border: 1px solid #eef2f7; border-radius: 10px;
+      padding: 8px 10px; display: flex; flex-direction: column; gap: 1px;
+    }
+    .sitechat-progress-tile b { font-size: 16px; color: #1e293b; }
+    .sitechat-progress-tile span { font-size: 11px; color: #64748b; }
+    .sitechat-progress-tile i { font-size: 10.5px; font-style: normal; color: ${config.primaryColor}; font-weight: 600; }
+    .sitechat-progress-weak { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .sitechat-progress-weak > span:first-child { font-size: 12px; color: #64748b; }
+    .sitechat-progress-weak-chip {
+      font-size: 11.5px; font-weight: 600; color: #b45309;
+      background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px; padding: 3px 9px;
+    }
   `;
+  }
   const fontLinkEl = document["createElement"]("link");
   fontLinkEl["rel"] = "stylesheet";
   fontLinkEl["href"] = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap";
   document["head"]["appendChild"](fontLinkEl);
   const baseStyleEl = document["createElement"]("style");
-  baseStyleEl["textContent"] = baseWidgetCss + embedModalCss + instructorCss, document["head"]["appendChild"](baseStyleEl);
+  baseStyleEl["textContent"] = baseWidgetCss + embedModalCss, document["head"]["appendChild"](baseStyleEl);
   const widgetRoot = document["createElement"]("div");
-  widgetRoot["className"] = "sitechat-widget" + (config.previewMode ? " sitechat-preview" : "") + (config.launcherStyle === "float_button" ? " sitechat-sidepanel" : ""), widgetRoot["innerHTML"] = '\n    <button class="sitechat-toggle" aria-label="Toggle chat">\n      <svg class="sitechat-icon-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n        <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z"/>\n      </svg>\n      <svg class="sitechat-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n        <line x1="18" y1="6" x2="6" y2="18"/>\n        <line x1="6" y1="6" x2="18" y2="18"/>\n      </svg>\n    </button>\n    \n    <div class="sitechat-window">\n      <div class="sitechat-header">\n        <div class="sitechat-header-icon">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n            <path d="M12 2L2 7l10 5 10-5-10-5z"/>\n            <path d="M2 17l10 5 10-5"/>\n            <path d="M2 12l10 5 10-5"/>\n          </svg>\n        </div>\n        <div class="sitechat-header-text">\n          <h3>' + config.title + '</h3>\n          <p>' + escapeHtml(config.agentCaption) + '</p>\n        </div>\n        <div class="sitechat-header-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0;">\n          <button type="button" class="sitechat-handoff-btn" title="Talk to a live agent" data-state="idle" style="display:none">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">\n              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>\n              <circle cx="9" cy="7" r="4"/>\n              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>\n              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>\n            </svg>\n            <span class="sitechat-live-agent-label">Live agent</span>\n          </button>\n          <button type="button" class="sitechat-header-close sitechat-close-btn" aria-label="Close chat">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <line x1="18" y1="6" x2="6" y2="18"/>\n              <line x1="6" y1="6" x2="18" y2="18"/>\n            </svg>\n          </button>\n        </div>\n      </div>\n      \n      <div class="sitechat-messages">\n        <div class="sitechat-welcome">\n          <div class="sitechat-welcome-icon">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">\n              <path d="M12 2L2 7l10 5 10-5-10-5z"/>\n              <path d="M2 17l10 5 10-5"/>\n              <path d="M2 12l10 5 10-5"/>\n            </svg>\n          </div>\n          <h4>Hi there! 👋</h4>\n          <p>I\'m your AI assistant. Ask me anything about this website.</p>\n          <div class="sitechat-welcome-suggestions"></div>\n        </div>\n      </div>\n      \n      <div class="sitechat-help-panel" hidden>\n        <div class="sitechat-help-top">\n          <a class="sitechat-help-portal-link" href="#" target="_blank" rel="noopener noreferrer">Open Help Center <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>\n        </div>\n        <div class="sitechat-help-search">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>\n          <input type="text" class="sitechat-help-search-input" placeholder="Search for help...">\n        </div>\n        <div class="sitechat-help-content"></div>\n      </div>\n      \n      <div class="sitechat-input-wrapper">\n        <form class="sitechat-input-form">\n          <input type="text" class="sitechat-input" placeholder="Type your message..." autocomplete="off">\n          <button type="submit" class="sitechat-send" disabled>\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <line x1="22" y1="2" x2="11" y2="13"/>\n              <polygon points="22 2 15 22 11 13 2 9 22 2"/>\n            </svg>\n          </button>\n        </form>\n      </div>\n      \n      <div class="sitechat-window-nav" hidden>\n        <button type="button" class="sitechat-nav-btn active" data-nav="chat">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z"/></svg>\n          <span>Conversation</span>\n        </button>\n        <button type="button" class="sitechat-nav-btn" data-nav="help">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>\n          <span class="sitechat-nav-help-label">Help</span>\n        </button>\n      </div>\n      \n      <div class="sitechat-branding">\n        <a href="'+ config.apiUrl +'" target="_blank" rel="noopener noreferrer">\n          Powered by <strong>SwiftChat</strong>\n        </a>\n      </div>\n    </div>\n  ', 
+  widgetRoot["className"] = "sitechat-widget" + (config.previewMode ? " sitechat-preview" : "") + (config.launcherStyle === "float_button" ? " sitechat-sidepanel" : ""), widgetRoot["innerHTML"] = '\n    <button class="sitechat-toggle" aria-label="Toggle chat">\n      <svg class="sitechat-icon-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n        <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z"/>\n      </svg>\n      <svg class="sitechat-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n        <line x1="18" y1="6" x2="6" y2="18"/>\n        <line x1="6" y1="6" x2="18" y2="18"/>\n      </svg>\n    </button>\n    \n    <div class="sitechat-window">\n      <div class="sitechat-header">\n        <div class="sitechat-header-icon">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n            <path d="M12 2L2 7l10 5 10-5-10-5z"/>\n            <path d="M2 17l10 5 10-5"/>\n            <path d="M2 12l10 5 10-5"/>\n          </svg>\n        </div>\n        <div class="sitechat-header-text">\n          <h3>' + config.title + '</h3>\n          <p>' + escapeHtml(config.agentCaption) + '</p>\n        </div>\n        <div class="sitechat-header-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0;">\n          <button type="button" class="sitechat-handoff-btn" title="Talk to a live agent" data-state="idle" style="display:none">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">\n              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>\n              <circle cx="9" cy="7" r="4"/>\n              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>\n              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>\n            </svg>\n            <span class="sitechat-live-agent-label">Live agent</span>\n          </button>\n          <button type="button" class="sitechat-header-close sitechat-clear-btn" title="Limpar conversa" aria-label="Limpar conversa">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <polyline points="3 6 5 6 21 6"/>\n              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>\n            </svg>\n          </button>\n          <button type="button" class="sitechat-header-close sitechat-close-btn" aria-label="Close chat">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <line x1="18" y1="6" x2="6" y2="18"/>\n              <line x1="6" y1="6" x2="18" y2="18"/>\n            </svg>\n          </button>\n        </div>\n      </div>\n      \n      <div class="sitechat-messages">\n        <div class="sitechat-welcome">\n          <div class="sitechat-welcome-icon">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">\n              <path d="M12 2L2 7l10 5 10-5-10-5z"/>\n              <path d="M2 17l10 5 10-5"/>\n              <path d="M2 12l10 5 10-5"/>\n            </svg>\n          </div>\n          <h4>Hi there! 👋</h4>\n          <p>I\'m your AI assistant. Ask me anything about this website.</p>\n          <div class="sitechat-welcome-suggestions"></div>\n        </div>\n      </div>\n      \n      <div class="sitechat-help-panel" hidden>\n        <div class="sitechat-help-top">\n          <a class="sitechat-help-portal-link" href="#" target="_blank" rel="noopener noreferrer">Open Help Center <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>\n        </div>\n        <div class="sitechat-help-search">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>\n          <input type="text" class="sitechat-help-search-input" placeholder="Search for help...">\n        </div>\n        <div class="sitechat-help-content"></div>\n      </div>\n      \n      <div class="sitechat-input-wrapper">\n        <form class="sitechat-input-form">\n          <input type="text" class="sitechat-input" placeholder="Type your message..." autocomplete="off">\n          <button type="submit" class="sitechat-send" disabled>\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <line x1="22" y1="2" x2="11" y2="13"/>\n              <polygon points="22 2 15 22 11 13 2 9 22 2"/>\n            </svg>\n          </button>\n        </form>\n      </div>\n      \n      <div class="sitechat-window-nav" hidden>\n        <button type="button" class="sitechat-nav-btn active" data-nav="chat">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z"/></svg>\n          <span>Conversation</span>\n        </button>\n        <button type="button" class="sitechat-nav-btn" data-nav="help">\n          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>\n          <span class="sitechat-nav-help-label">Help</span>\n        </button>\n      </div>\n      \n      <div class="sitechat-branding">\n        <a href="'+ config.apiUrl +'" target="_blank" rel="noopener noreferrer">\n          Powered by <strong>SwiftChat</strong>\n        </a>\n      </div>\n    </div>\n  ', 
   document["body"]["appendChild"](widgetRoot), injectResponsiveStyles(), injectDynamicThemeStyles(), applyLauncherVariant(), applyAgentProfile(), syncHeaderAndWelcomeText(), updateBrandingFooter();
   const toggleBtn = widgetRoot["querySelector"](".sitechat-toggle"),
     windowEl = widgetRoot["querySelector"](".sitechat-window"),
@@ -2324,7 +2359,8 @@
     inputEl = widgetRoot["querySelector"](".sitechat-input"),
     sendBtn = widgetRoot["querySelector"](".sitechat-send"),
     handoffBtn = widgetRoot["querySelector"](".sitechat-handoff-btn"),
-    headerCloseBtn = widgetRoot["querySelector"](".sitechat-header-close");
+    headerCloseBtn = widgetRoot["querySelector"](".sitechat-close-btn"),
+    clearBtn = widgetRoot["querySelector"](".sitechat-clear-btn");
   function isMobileViewport() {
     try {
       return window.matchMedia("(max-width: 900px)").matches;
@@ -2406,6 +2442,8 @@
     if (chatOpen) inputEl["focus"]();
   }), headerCloseBtn && headerCloseBtn["addEventListener"]("click", G => {
     G["stopPropagation"](), chatOpen && toggleBtn["click"]();
+  }), clearBtn && clearBtn["addEventListener"]("click", G => {
+    G["stopPropagation"](), clearConversation();
   }), handoffBtn["addEventListener"]("click", () => {
     config.handoffEnabled && handoff["requestHandoff"]("user_request");
   }), inputEl["addEventListener"]("input", () => {
@@ -3031,6 +3069,8 @@
         wrap.appendChild(buildNavigateCard(action));
       } else if (action.type === "quick_test") {
         wrap.appendChild(buildQuickTestCard(action));
+      } else if (action.type === "progress" && action.stats && typeof action.stats === "object") {
+        wrap.appendChild(buildProgressCard(action.stats));
       }
     });
     if (wrap.children.length) {
@@ -3051,6 +3091,49 @@
       "</span>" +
       '<span class="sitechat-nav-card-arrow">&rsaquo;</span>';
     card.addEventListener("click", function () { navigateTo(action.path); });
+    return card;
+  }
+
+  /** Structured progress card: stats vindos do host (respostas, acertos,
+   *  exames, lições, temas fracos) — texto nunca inventado pelo LLM. */
+  function buildProgressCard(stats) {
+    const card = document.createElement("div");
+    card.className = "sitechat-progress-card";
+    const tiles = [];
+    if (stats.answers) {
+      tiles.push({ n: stats.answers, l: "respostas", s: stats.accuracy != null ? stats.accuracy + "% certas" : null });
+    }
+    if (stats.examsTotal) {
+      tiles.push({ n: stats.examsTotal, l: stats.examsTotal === 1 ? "exame" : "exames", s: (stats.examsPassed || 0) + " aprovado" + ((stats.examsPassed || 0) === 1 ? "" : "s") });
+    }
+    if (stats.lastScore != null && stats.lastTotal) {
+      tiles.push({ n: stats.lastScore + "/" + stats.lastTotal, l: "último teste" });
+    }
+    if (stats.lessonsTotal) {
+      tiles.push({ n: (stats.lessonsRead || 0) + "/" + stats.lessonsTotal, l: "lições" });
+    }
+    let html =
+      '<div class="sitechat-progress-head">' +
+        '<span class="sitechat-progress-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><polyline points="14 7 21 7 21 14"/></svg></span>' +
+        "<strong>O teu progresso</strong>" +
+      "</div>";
+    if (tiles.length) {
+      html += '<div class="sitechat-progress-grid">';
+      tiles.forEach(function (t) {
+        html += '<div class="sitechat-progress-tile"><b>' + escapeHtml(String(t.n)) + "</b><span>" + escapeHtml(t.l) + "</span>" +
+          (t.s ? '<i>' + escapeHtml(t.s) + "</i>" : "") + "</div>";
+      });
+      html += "</div>";
+    }
+    const weak = Array.isArray(stats.weakTopics) ? stats.weakTopics.filter(function (w) { return w && w.name; }).slice(0, 3) : [];
+    if (weak.length) {
+      html += '<div class="sitechat-progress-weak"><span>A rever:</span>';
+      weak.forEach(function (w) {
+        html += '<span class="sitechat-progress-weak-chip">' + escapeHtml(w.name) + (w.pct != null ? " · " + w.pct + "%" : "") + "</span>";
+      });
+      html += "</div>";
+    }
+    card.innerHTML = html;
     return card;
   }
 
@@ -3288,6 +3371,35 @@
    *  briefly for the host to supply the per-user context token so the
    *  greeting lands in the right per-user session. */
   let openGreetingSent = false;
+  /** Limpar conversa: apaga o histórico no backend e roda para uma sessão
+   *  nova no mesmo scope de utilizador (o histórico do próprio aluno fica
+   *  isolado das outras contas pela chave _u*). */
+  function clearConversation() {
+    if (!window["confirm"]("Limpar a conversa? O histórico será apagado.")) return;
+    fetch(config.apiUrl + "/api/chat/history/" + encodeURIComponent(sessionId), { method: "DELETE" })["catch"](function () {});
+    try { sessionStore()["removeItem"](sessionKey()); } catch (e) {}
+    sessionId = resolveSessionId();
+    conversationStarted = false;
+    historyRestored = false;
+    restoringHistory = false;
+    historyReady = Promise["resolve"]();
+    openGreetingSent = false;
+    welcomeRemoved = false;
+    lastMessageIndex = -1;
+    const welcome = messagesEl["querySelector"](".sitechat-welcome");
+    messagesEl["innerHTML"] = "";
+    if (welcome) {
+      messagesEl["appendChild"](welcome);
+    } else {
+      const w = document["createElement"]("div");
+      w["className"] = "sitechat-welcome";
+      w["innerHTML"] = '<div class="sitechat-welcome-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></div><h4></h4><p></p><div class="sitechat-welcome-suggestions"></div>';
+      messagesEl["appendChild"](w);
+    }
+    syncHeaderAndWelcomeText();
+    renderWelcomeContent();
+    onChatOpened();
+  }
   function waitForContextToken(timeoutMs) {
     const deadline = Date.now() + (timeoutMs || 0);
     return new Promise(function (resolve) {
