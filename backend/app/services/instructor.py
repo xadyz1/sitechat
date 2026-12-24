@@ -243,6 +243,53 @@ def greeting_from_stats(stats: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]
     return "\n".join(lines), actions
 
 
+def quiz_completed_reaction(event: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    """Deterministic PT-PT reaction to a finished quick test. Score and weak
+    topics come from the host event — the LLM never sees them, so it can't
+    invent explanations or repeat the question text shown in the quiz card."""
+    score, total = event.get("score"), event.get("total")
+    if score is None or not total:
+        return "", []
+    try:
+        score_i, total_i = int(score), int(total)
+    except (TypeError, ValueError):
+        return "", []
+    pct = round(100 * score_i / total_i) if total_i else 0
+
+    if pct == 100:
+        head = f"Perfeito — {score_i}/{total_i} certas! Excelente trabalho. 🎯"
+    elif pct >= 60:
+        head = f"Bom progresso: {score_i}/{total_i} certas ({pct}%)."
+    else:
+        head = f"{score_i}/{total_i} certas ({pct}%) — vamos transformar estes erros em aprendizagem."
+
+    lines = [head]
+    actions: List[Dict[str, Any]] = []
+    weak = event.get("weak_topics") or []
+    if weak:
+        first = weak[0]
+        name = first.get("name") if isinstance(first, dict) else str(first)
+        slug = first.get("slug") if isinstance(first, dict) else None
+        if name:
+            lines.append(f"O tema a rever primeiro é **{name}** — a lição correspondente explica exatamente onde erraste.")
+            if slug:
+                actions.append({
+                    "type": "navigate",
+                    "path": f"/aprender/{slug}",
+                    "label": "Estudar agora",
+                    "reason": f"Tiveste dificuldades em {name}",
+                })
+        rest = ", ".join(
+            (w.get("name") if isinstance(w, dict) else str(w)) or ""
+            for w in weak[1:3]
+        ).strip(", ").strip()
+        if rest:
+            lines.append(f"Também ficaram dúvidas em: {rest}.")
+    lines.append("Queres rever os erros ou fazer outro teste rápido de 5 perguntas?")
+    actions.append({"type": "quick_test", "count": 5})
+    return "\n".join(lines), actions
+
+
 def instructor_enabled(site_config: Dict[str, Any]) -> Dict[str, Any]:
     cfg = (site_config or {}).get("instructor") or {}
     if not cfg.get("enabled"):
