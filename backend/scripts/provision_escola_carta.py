@@ -6,7 +6,7 @@ fields (API keys, ownership, other sections). Safe to re-run.
 
 Usage:
     MONGODB_URL="mongodb://..." MONGODB_DB="sitechat" \
-    APP_BASE_URL="https://escolacarta.pt" \
+    APP_BASE_URL="https://escola-carta.pt" \
     python scripts/provision_escola_carta.py
 
 Env:
@@ -52,8 +52,8 @@ Rotas reais: /aprender, /testes, /sinais, /glossario, /favoritos, /progresso, /c
 CONFIG = {
     "security": {
         "allowed_domains": [
-            "escolacarta.pt",
-            "*.escolacarta.pt",
+            "escola-carta.pt",
+            "*.escola-carta.pt",
             "localhost:3000",
             "localhost",
         ],
@@ -120,7 +120,7 @@ def main() -> None:
     sites = MongoClient(mongo_url)[db_name].sites
 
     set_fields = {f"config.{k}": v for k, v in CONFIG.items()}
-    set_fields.update({"name": "Escola Carta", "url": "https://escolacarta.pt",
+    set_fields.update({"name": "Escola Carta", "url": "https://escola-carta.pt",
                        "status": "active", "updated_at": datetime.now(timezone.utc)})
     on_insert = {"site_id": SITE_ID, "created_at": datetime.now(timezone.utc)}
     if os.environ.get("OWNER_USER_ID"):
