@@ -157,6 +157,7 @@ class RAGEngine:
         from app.services.instructor import (
             event_user_text, instructor_enabled, parse_agent_actions,
             explain_system_prompt, quick_test_intent, greeting_from_stats,
+            quiz_completed_reaction,
         )
         mongodb = await get_mongodb()
 
@@ -221,6 +222,20 @@ class RAGEngine:
                             confidence=1.0,
                             session_id=session_id,
                             actions=greet_actions,
+                        )
+                # quiz_completed: reação determinística — números e temas vêm
+                # do evento do host; sem LLM não há risco de inventar
+                # explicações nem repetir o enunciado das perguntas do teste.
+                if event and event.get("type") == "quiz_completed":
+                    reaction, react_actions = quiz_completed_reaction(event)
+                    if reaction:
+                        await mongodb.save_message(session_id=session_id, role="user", content=message, site_id=site_id)
+                        await mongodb.save_message(session_id=session_id, role="assistant", content=reaction, site_id=site_id)
+                        return ChatResponse(
+                            answer=reaction,
+                            confidence=1.0,
+                            session_id=session_id,
+                            actions=react_actions,
                         )
                 if event and event.get("type") == "chat_open":
                     catalog_addendum += (
